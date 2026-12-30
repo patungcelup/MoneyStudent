@@ -1,0 +1,16 @@
+# Compiled Java files
+*.class
+
+# Data keuangan pribadi & hasil ekspor CSV
+data/
+*.csv
+!data_contoh.csv
+
+# Launcher lokal Windows (path spesifik komputer pribadi)
+*.bat
+
+# File editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
