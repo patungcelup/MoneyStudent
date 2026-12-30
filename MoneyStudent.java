@@ -1,5 +1,5 @@
 // MoneyStudent - Aplikasi Pengelolaan Keuangan Mahasiswa (Java Swing) - PBL PBO Kelompok 2
-// Versi 2.0 Hybrid: Kartu Saldo v2.0 (TitledBorder) + Tabel Riwayat Transaksi v2.1
+// Versi 2.2: Dual Wallet (E-MONEY & CASH) + Transfer Saldo + Sort Terbaru + Analisis Keuangan
 // Semua class ada di SATU file, dibagi per anggota (cari "BAGIAN"). Jalankan: javac MoneyStudent.java lalu java MoneyStudent
 import java.awt.*;                          // layout, font, warna
 import java.awt.event.ActionListener;
@@ -103,6 +103,7 @@ class MainFrame extends JFrame {
     private TransaksiPanel transaksi;
     private KategoriPanel kategori;
     private LaporanPanel laporan;
+    private AnalisisPanel analisis;
     private CardLayout kartu = new CardLayout(); // panel ditumpuk seperti kartu, yang tampil hanya 1
     private JPanel konten = new JPanel(kartu);
 
@@ -116,10 +117,13 @@ class MainFrame extends JFrame {
         transaksi = new TransaksiPanel(service, this);
         kategori = new KategoriPanel(service, this);
         laporan = new LaporanPanel(service, this);
+        analisis = new AnalisisPanel(service);
+
         konten.add(dashboard, "Dashboard");
         konten.add(transaksi, "Transaksi");
         konten.add(kategori, "Kategori");
         konten.add(laporan, "Laporan");
+        konten.add(analisis, "Analisis");
         konten.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
 
         JPanel sidebar = new JPanel();
@@ -128,12 +132,12 @@ class MainFrame extends JFrame {
         JLabel judul = new JLabel("MoneyStudent");
         judul.setFont(new Font("Arial", Font.BOLD, 18));
         sidebar.add(judul);
-        for (String menu : new String[]{"Dashboard", "Transaksi", "Kategori", "Laporan"}) {
+        for (String menu : new String[]{"Dashboard", "Transaksi", "Kategori", "Laporan", "Analisis"}) {
             sidebar.add(Box.createVerticalStrut(12)); // jarak kosong
             tombol(sidebar, menu, e -> kartu.show(konten, menu)).setMaximumSize(new Dimension(150, 35));
         }
         sidebar.add(Box.createVerticalGlue()); // dorong label versi ke paling bawah
-        sidebar.add(new JLabel("v2.0 - E-Money & Cash"));
+        sidebar.add(new JLabel("v2.2 - E-Money & Cash"));
         add(sidebar, BorderLayout.WEST);
         add(konten, BorderLayout.CENTER);
         refreshSemua();
@@ -144,9 +148,10 @@ class MainFrame extends JFrame {
         transaksi.refresh();
         kategori.refresh();
         laporan.refresh();
+        analisis.refresh();
     }
 
-    // Buat tombol standar (v2.0) tanpa kotak fokus hitam
+    // Buat tombol standar tanpa kotak fokus hitam
     public static JButton tombol(JPanel panel, String teks, ActionListener aksi) {
         JButton b = new JButton(teks);
         b.setFocusPainted(false);
@@ -403,11 +408,12 @@ class TransaksiService {
         return total;
     }
 
+    // ----- Cari kata kunci + filter bulan + filter tipe, urut dari paling baru -----
     public ArrayList<Transaksi> cariDanFilter(String kataKunci, int bulan) {
         return cariDanFilter(kataKunci, bulan, FormatHelper.FILTER_SEMUA_TIPE);
     }
 
-   public ArrayList<Transaksi> cariDanFilter(String kataKunci, int bulan, String filterTipe) {
+    public ArrayList<Transaksi> cariDanFilter(String kataKunci, int bulan, String filterTipe) {
         ArrayList<Transaksi> hasil = new ArrayList<>();
         String kata = kataKunci.trim().toLowerCase();
         boolean semuaTipe = filterTipe == null || filterTipe.equals(FormatHelper.FILTER_SEMUA_TIPE);
@@ -478,7 +484,7 @@ class TransaksiPanel extends JPanel {
         add(atas, BorderLayout.NORTH);
 
         tabel.setDefaultEditor(Object.class, null);
-        UITheme.rapikanTabelTransaksi(tabel); // gaya tabel modern v2.1
+        UITheme.rapikanTabelTransaksi(tabel);
 
         JScrollPane scroll = new JScrollPane(tabel);
         scroll.setBorder(BorderFactory.createLineBorder(UITheme.BORDER));
@@ -639,7 +645,7 @@ class TransaksiPanel extends JPanel {
     }
 }
 
-// ===== BAGIAN 4 - MUHAMMAD RIZKI FATIH : Exportable (interface), CsvStorage (File I/O) & LaporanPanel =====
+// ===== BAGIAN 4 - MUHAMMAD RIZKI FATIH : Exportable (interface), CsvStorage (File I/O), LaporanPanel & AnalisisPanel =====
 interface Exportable { // daftar method yang WAJIB dibuat oleh class yang "implements" interface ini
     void ekspor(String namaFile, ArrayList<Transaksi> data) throws IOException;
 }
@@ -768,6 +774,8 @@ class LaporanPanel extends TransaksiPanel { // inheritance: cari + filter tipe +
         MainFrame.tombolUtama(panelTombol, "Ekspor CSV", UITheme.GREEN, e -> ekspor());
 
         lblRingkasan.setFont(new Font("Arial", Font.BOLD, 13));
+        lblRingkasan.setOpaque(true);
+        lblRingkasan.setBackground(Color.WHITE);
         lblRingkasan.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createTitledBorder("Ringkasan Laporan (Sesuai Filter)"),
                 BorderFactory.createEmptyBorder(4, 8, 6, 8)));
@@ -813,6 +821,199 @@ class LaporanPanel extends TransaksiPanel { // inheritance: cari + filter tipe +
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(this, "Gagal ekspor: " + ex.getMessage());
         }
+    }
+}
+
+class AnalisisPanel extends JPanel {
+    private TransaksiService service;
+    private JComboBox<String> cbTipe = new JComboBox<>(FormatHelper.FILTER_TIPE);
+    private JComboBox<String> cbBulan = new JComboBox<>(FormatHelper.NAMA_BULAN);
+
+    private JLabel lblMasuk = new JLabel(), lblKeluar = new JLabel();
+    private JLabel lblRasio = new JLabel(), lblSisa = new JLabel();
+    private JPanel panelBarKategori = new JPanel();
+    private JTextArea txtKomentar = new JTextArea();
+
+    public AnalisisPanel(TransaksiService service) {
+        this.service = service;
+        setLayout(new BorderLayout(0, 12));
+
+        // Header + Filter Bulan & Tipe
+        JLabel lblJudul = new JLabel("Analisis & Statistik Keuangan");
+        lblJudul.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        toolbar.add(new JLabel("Filter:"));
+        toolbar.add(cbTipe);
+        toolbar.add(cbBulan);
+        cbTipe.addActionListener(e -> refresh());
+        cbBulan.addActionListener(e -> refresh());
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.add(lblJudul, BorderLayout.WEST);
+        header.add(toolbar, BorderLayout.EAST);
+
+        // Baris 4 kartu statistik (gaya putih + TitledBorder)
+        JPanel panelKartu = new JPanel(new GridLayout(1, 4, 10, 0));
+        panelKartu.add(buatKartu("Total Pemasukan", lblMasuk));
+        panelKartu.add(buatKartu("Total Pengeluaran", lblKeluar));
+        panelKartu.add(buatKartu("Rasio Pengeluaran", lblRasio));
+        panelKartu.add(buatKartu("Sisa / Tabungan", lblSisa));
+
+        JPanel panelAtas = new JPanel(new BorderLayout(0, 10));
+        panelAtas.add(header, BorderLayout.NORTH);
+        panelAtas.add(panelKartu, BorderLayout.CENTER);
+        add(panelAtas, BorderLayout.NORTH);
+
+        // Tengah: Grafik batang horizontal per kategori pengeluaran
+        panelBarKategori.setLayout(new BoxLayout(panelBarKategori, BoxLayout.Y_AXIS));
+        panelBarKategori.setBackground(Color.WHITE);
+        panelBarKategori.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        JScrollPane scrollBar = new JScrollPane(panelBarKategori);
+        scrollBar.setBorder(BorderFactory.createTitledBorder("Rincian Pengeluaran per Kategori"));
+        add(scrollBar, BorderLayout.CENTER);
+
+        // Bawah: Komentar / Insight otomatis
+        txtKomentar.setEditable(false);
+        txtKomentar.setLineWrap(true);
+        txtKomentar.setWrapStyleWord(true);
+        txtKomentar.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        txtKomentar.setBackground(Color.WHITE);
+        txtKomentar.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        JScrollPane scrollKomentar = new JScrollPane(txtKomentar);
+        scrollKomentar.setPreferredSize(new Dimension(0, 155));
+        scrollKomentar.setBorder(BorderFactory.createTitledBorder("Komentar & Evaluasi Otomatis"));
+        add(scrollKomentar, BorderLayout.SOUTH);
+    }
+
+    private JPanel buatKartu(String judul, JLabel lblNilai) {
+        JPanel kartu = new JPanel(new BorderLayout());
+        kartu.setBackground(Color.WHITE);
+        kartu.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createTitledBorder(judul),
+                BorderFactory.createEmptyBorder(6, 10, 8, 10)));
+        lblNilai.setFont(new Font("Arial", Font.BOLD, 17));
+        kartu.add(lblNilai, BorderLayout.CENTER);
+        return kartu;
+    }
+
+    public void refresh() {
+        String filterTipe = (String) cbTipe.getSelectedItem();
+        int bulan = cbBulan.getSelectedIndex();
+        ArrayList<Transaksi> data = service.cariDanFilter("", bulan, filterTipe);
+
+        double masuk = service.hitungTotal("MASUK", filterTipe, data);
+        double keluar = service.hitungTotal("KELUAR", filterTipe, data);
+        double sisa = masuk - keluar;
+        double rasioKeluar = masuk > 0 ? (keluar / masuk) * 100.0 : (keluar > 0 ? 100.0 : 0.0);
+        double rasioHemat = masuk > 0 ? (sisa / masuk) * 100.0 : 0.0;
+
+        lblMasuk.setText(FormatHelper.rupiah(masuk));
+        lblMasuk.setForeground(new Color(0, 128, 70));
+        lblKeluar.setText(FormatHelper.rupiah(keluar));
+        lblKeluar.setForeground(new Color(180, 40, 40));
+        lblRasio.setText(String.format(Locale.US, "%.1f%%", rasioKeluar));
+        lblRasio.setForeground(rasioKeluar > 80 ? new Color(180, 40, 40) : (rasioKeluar > 60 ? new Color(180, 110, 0) : new Color(0, 128, 70)));
+        lblSisa.setText(FormatHelper.rupiah(sisa));
+        lblSisa.setForeground(sisa < 0 ? new Color(180, 40, 40) : new Color(20, 90, 160));
+
+        // Hitung & tampilkan bar chart per kategori pengeluaran
+        panelBarKategori.removeAll();
+        String namaTerboros = "-";
+        double nominalTerboros = 0;
+
+        for (Kategori k : service.getDaftarKategori()) {
+            if (!k.getJenis().equals("KELUAR")) continue;
+            double totalKat = 0;
+            for (Transaksi t : data) {
+                if (t.getJenis().equals("KELUAR") && t.getKategori().getId().equals(k.getId())) {
+                    totalKat += t.getNominal();
+                }
+            }
+            if (totalKat <= 0) continue;
+
+            if (totalKat > nominalTerboros) {
+                nominalTerboros = totalKat;
+                namaTerboros = k.getNama();
+            }
+
+            double persen = keluar > 0 ? (totalKat / keluar) * 100.0 : 0;
+            JPanel baris = new JPanel(new BorderLayout(10, 2));
+            baris.setOpaque(false);
+            baris.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+
+            JLabel lblInfo = new JLabel(k.getNama() + " — " + FormatHelper.rupiah(totalKat)
+                    + String.format(Locale.US, " (%.1f%%)", persen));
+            lblInfo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+            JProgressBar bar = new JProgressBar(0, 100);
+            bar.setValue((int) Math.round(persen));
+            bar.setStringPainted(false);
+            bar.setPreferredSize(new Dimension(0, 14));
+            bar.setForeground(new Color(37, 99, 235));
+
+            baris.add(lblInfo, BorderLayout.NORTH);
+            baris.add(bar, BorderLayout.CENTER);
+            panelBarKategori.add(baris);
+            panelBarKategori.add(Box.createVerticalStrut(8));
+        }
+
+        if (panelBarKategori.getComponentCount() == 0) {
+            JLabel kosong = new JLabel("Belum ada data pengeluaran pada filter ini.");
+            kosong.setForeground(Color.GRAY);
+            panelBarKategori.add(kosong);
+        }
+        panelBarKategori.revalidate();
+        panelBarKategori.repaint();
+
+        // Bangun komentar & evaluasi otomatis
+        StringBuilder komentar = new StringBuilder();
+        if (data.isEmpty()) {
+            komentar.append("Belum ada transaksi pada filter ini. Tambahkan transaksi dulu biar sistem bisa menganalisis kondisi keuangan kamu.");
+        } else {
+            if (masuk == 0 && keluar > 0) {
+                komentar.append("• Status: DEFISIT (belum ada pemasukan tercatat, tapi pengeluaran sudah ")
+                        .append(FormatHelper.rupiah(keluar)).append(").\n");
+            } else if (sisa < 0) {
+                komentar.append("• Status: TEKOR — Pengeluaran kamu melebihi pemasukan sebesar ")
+                        .append(FormatHelper.rupiah(Math.abs(sisa))).append(". Rem dulu jajan non-prioritas ya!\n");
+            } else if (rasioKeluar <= 50) {
+                komentar.append(String.format(Locale.US,
+                        "• Status: SANGAT HEMAT — Baru terpakai %.1f%% dari pemasukan (sisa tabungan %.1f%%). Mantap, pertahanin!\n",
+                        rasioKeluar, rasioHemat));
+            } else if (rasioKeluar <= 80) {
+                komentar.append(String.format(Locale.US,
+                        "• Status: AMAN — Pengeluaran kamu di %.1f%% dari pemasukan. Masih ada ruang aman %.1f%% buat ditabung.\n",
+                        rasioKeluar, rasioHemat));
+            } else {
+                komentar.append(String.format(Locale.US,
+                        "• Status: WASPADA — Pengeluaran sudah tembus %.1f%% dari pemasukan. Sisanya tinggal tipis banget (%s).\n",
+                        rasioKeluar, FormatHelper.rupiah(sisa)));
+            }
+
+            if (nominalTerboros > 0) {
+                double porsiBoros = keluar > 0 ? (nominalTerboros / keluar) * 100.0 : 0;
+                komentar.append(String.format(Locale.US,
+                        "• Kategori Paling Besar: %s (%s / %.1f%% dari total pengeluaran).\n",
+                        namaTerboros, FormatHelper.rupiah(nominalTerboros), porsiBoros));
+            }
+
+            if (FormatHelper.FILTER_SEMUA_TIPE.equals(filterTipe) && keluar > 0) {
+                double keluarEmoney = service.hitungTotal("KELUAR", FormatHelper.TIPE_EMONEY, data);
+                double keluarCash = service.hitungTotal("KELUAR", FormatHelper.TIPE_CASH, data);
+                if (keluarEmoney > keluarCash) {
+                    komentar.append("• Kebiasaan Dompet: Kamu lebih dominan belanja pakai E-MONEY (")
+                            .append(FormatHelper.rupiah(keluarEmoney)).append(") dibanding CASH (")
+                            .append(FormatHelper.rupiah(keluarCash)).append(").");
+                } else if (keluarCash > keluarEmoney) {
+                    komentar.append("• Kebiasaan Dompet: Kamu lebih dominan belanja pakai CASH (")
+                            .append(FormatHelper.rupiah(keluarCash)).append(") dibanding E-MONEY (")
+                            .append(FormatHelper.rupiah(keluarEmoney)).append(").");
+                } else {
+                    komentar.append("• Kebiasaan Dompet: Pengeluaran E-MONEY dan CASH kamu seimbang.");
+                }
+            }
+        }
+        txtKomentar.setText(komentar.toString());
     }
 }
 
@@ -880,7 +1081,7 @@ class FormatHelper {
     }
 }
 
-// Palet warna & styling khusus tabel agar rapi seperti v2.1 tanpa mengubah tema Metal pada kartu saldo
+// Palet warna & styling khusus tabel agar rapi tanpa mengubah tema Metal pada kartu saldo
 class UITheme {
     public static final Color ROW_ALT = new Color(249, 250, 252);
     public static final Color ROW_SELECT = new Color(224, 236, 255);
@@ -969,7 +1170,7 @@ class UITheme {
 public class MoneyStudent {
     public static void main(String[] args) {
         try {
-            // Tidak mengubah Look & Feel global agar kartu saldo tetap memakai gaya santai Metal v2.0
+            // Memakai tema default Metal agar kartu saldo tetap santai & serasi
             TransaksiService service = new TransaksiService();
             new MainFrame(service).setVisible(true);
         } catch (Exception e) {
